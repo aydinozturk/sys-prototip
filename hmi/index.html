@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>SYS Prototip — Taktik Resim</title>
+<!-- Not: CDN kullanımı yalnız prototip içindir; hava boşluklu ortamda Cesium/milsymbol yerel olarak sunulmalı. -->
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/milsymbol@2.2.0/dist/milsymbol.js"></script>
+<style>
+  :root { --bg:#0d1117; --panel:#131a22; --line:#243041; --fg:#d6dde6; --muted:#8293a6;
+          --high:#ff4d4f; --med:#ffa940; --low:#fadb14; --ok:#52c41a; --accent:#4aa3ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+              font:13px/1.35 "Segoe UI", system-ui, sans-serif; }
+  #app { display:grid; grid-template-columns:1fr 560px; height:100vh; }
+  #map { position:relative; }
+  #cesium { position:absolute; inset:0; }
+  .cesium-viewer-bottom { display:none; }
+  #side { background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  header { padding:10px 14px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px; }
+  header h1 { font-size:15px; margin:0; font-weight:600; letter-spacing:.3px; }
+  .badge { font-size:11px; padding:2px 7px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
+  .badge.sim { color:#000; background:#ffd666; border-color:#ffd666; font-weight:600; }
+  section { padding:8px 14px; border-bottom:1px solid var(--line); }
+  section h2 { font-size:11px; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:0 0 6px; font-weight:600; }
+  #alerts .alert { background:rgba(255,77,79,.12); border:1px solid var(--high); border-radius:6px; padding:6px 8px; margin-bottom:6px; }
+  #alerts .alert b { color:var(--high); }
+  #alerts .none { color:var(--muted); }
+  .rec { display:flex; gap:6px; align-items:center; margin-top:4px; }
+  button { background:#1d2733; color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 9px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--accent); }
+  button.ok { border-color:var(--ok); } button.no { border-color:var(--muted); }
+  #tablewrap { flex:1; overflow:auto; min-height:0; padding:0; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:4px 6px; text-align:right; white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--panel); color:var(--muted); font-weight:600; font-size:11px; border-bottom:1px solid var(--line); }
+  td:first-child, th:first-child, td:nth-child(2), th:nth-child(2) { text-align:left; }
+  tr { border-bottom:1px solid #1a2330; cursor:pointer; }
+  tr:hover { background:#18212c; } tr.sel { background:#1f2d3d; }
+  .lvl { display:inline-block; min-width:46px; text-align:center; border-radius:3px; padding:0 4px; font-size:11px; font-weight:600; }
+  .HIGH { background:var(--high); color:#000; } .MEDIUM { background:var(--med); color:#000; }
+  .LOW { background:var(--low); color:#000; } .NONE { color:var(--muted); }
+  .id-HOSTILE { color:var(--high); } .id-SUSPECT { color:var(--med); } .id-NEUTRAL { color:#9be89b; } .id-UNKNOWN { color:#ffe58f; }
+  #status { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .svc { border:1px solid var(--line); border-radius:5px; padding:4px 6px; }
+  .svc .n { font-size:10px; color:var(--muted); } .svc .v { font-weight:600; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; background:var(--muted); }
+  .dot.OK { background:var(--ok); } .dot.DEGRADED { background:var(--med); } .dot.FAIL { background:var(--high); }
+  #metrics { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .m { background:#0f151c; border-radius:5px; padding:4px 6px; } .m .n { font-size:10px; color:var(--muted); } .m .v { font-size:15px; font-weight:600; }
+  #toggles label { margin-right:10px; color:var(--muted); cursor:pointer; }
+  #log { max-height:70px; overflow:auto; font-size:11px; color:var(--muted); }
+  #conn { margin-left:auto; }
+  td.mv { font-size:11px; } td.mv-m { color:#ffa940; } td.mv-s { color:#8293a6; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"><div id="cesium"></div></div>
+  <aside id="side">
+    <header>
+      <h1>SYS Prototip · Taktik Resim</h1>
+      <span class="badge sim">SİMÜLASYON</span>
+      <span class="badge" id="conn">bağlanıyor…</span>
+    </header>
+    <section id="replaybar" style="display:none">
+      <h2>Kayıt tekrar oynatma — <span id="rmeta"></span></h2>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="rplay">⏸</button>
+        <select id="rspeed"><option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option><option value="10">10×</option></select>
+        <input id="rslider" type="range" min="0" value="0" style="flex:1">
+        <span id="rtime" style="font-variant-numeric:tabular-nums;min-width:64px;text-align:right">0 s</span>
+      </div>
+    </section>
+    <section>
+      <h2>Tehdit uyarıları ve silah önerileri (operatör onayı gerekir)</h2>
+      <div id="alerts"><span class="none">—</span></div>
+    </section>
+    <section>
+      <h2>Performans</h2>
+      <div id="metrics"></div>
+    </section>
+    <section>
+      <h2>Servis sağlığı</h2>
+      <div id="status"></div>
+    </section>
+    <section id="toggles">
+      <label><input type="checkbox" id="tPlots" checked> Radar plotları</label>
+      <label><input type="checkbox" id="tTruth"> Yer gerçeği (yalnız sim)</label>
+      <label><input type="checkbox" id="tRings" checked> Menzil halkaları</label>
+    </section>
+    <section style="padding-bottom:4px"><h2>İz listesi</h2></section>
+    <div id="tablewrap">
+      <table>
+        <thead><tr><th>İz</th><th>Kimlik</th><th>Tip</th><th>Mesafe km</th><th>Rota°</th><th>Hız kn</th><th>Hareket</th><th>CPA km</th><th>TCPA s</th><th>Tehdit</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <section><h2>Operatör günlüğü</h2><div id="log"></div></section>
+    <section id="about" style="font-size:11px;color:var(--muted)">
+      <b>Hakkında:</b> Kamuya açık kaynaklara dayanan eğitim amaçlı bir savaş yönetim sistemi (SYS) prototipi.
+      Senaryo → radar (ASTERIX CAT048) + AIS (NMEA) → DDS (Cyclone) → Stone Soup bileşenleri ile
+      IMM-EKF izleyici (4 model) → AIS kimlik korelasyonu → kural tabanlı TEWA → CesiumJS/milsymbol arayüz.
+      Tüm hedefler simüledir; silah önerileri yalnızca gösterimdir, angajman yürütülmez.
+      <span id="repolink"></span>
+    </section>
+  </aside>
+</div>
+<script>
+const AFF = {PENDING:'P', NEUTRAL:'N', UNKNOWN:'U', SUSPECT:'S', HOSTILE:'H', FRIEND:'F'};
+const TR_ID = {PENDING:'BEKLEMEDE', NEUTRAL:'TARAFSIZ', UNKNOWN:'BİLİNMEYEN', SUSPECT:'ŞÜPHELİ', HOSTILE:'DÜŞMAN'};
+const TR_DOM = {AIR:'HAVA', SURFACE:'SU ÜSTÜ'};
+const TR_LVL = {HIGH:'YÜKSEK', MEDIUM:'ORTA', LOW:'DÜŞÜK', NONE:'—'};
+let origin = [40.70, 28.30];
+let selected = null, ws = null, lastPic = null;
+const decisions = {};  // track_id -> 'ONAY'|'RET'
+
+const viewer = new Cesium.Viewer('cesium', {
+  baseLayer: new Cesium.ImageryLayer(new Cesium.OpenStreetMapImageryProvider({url:'https://tile.openstreetmap.org/'})),
+  sceneMode: Cesium.SceneMode.SCENE2D, baseLayerPicker:false, geocoder:false, homeButton:false,
+  sceneModePicker:true, navigationHelpButton:false, animation:false, timeline:false,
+  fullscreenButton:false, infoBox:false, selectionIndicator:false,
+  terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+});
+const base = viewer.imageryLayers.get(0);
+base.brightness = 0.45; base.saturation = 0.15; base.contrast = 1.2;
+viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#0d1117');
+
+function home() {
+  viewer.camera.setView({destination: Cesium.Rectangle.fromDegrees(origin[1]-0.62, origin[0]-0.42, origin[1]+0.62, origin[0]+0.42)});
+}
+const rings = [];
+function drawStatic() {
+  rings.forEach(e => viewer.entities.remove(e)); rings.length = 0;
+  const pos = Cesium.Cartesian3.fromDegrees(origin[1], origin[0]);
+  [10,20,30,40].forEach(km => rings.push(viewer.entities.add({
+    position: pos,
+    ellipse: { semiMajorAxis: km*1000, semiMinorAxis: km*1000, fill:false, outline:true,
+               outlineColor: Cesium.Color.fromCssColorString(km===40?'#4aa3ff':'#4a5a6e').withAlpha(.8), height:0 },
+  })));
+  [10,20,30,40].forEach(km => rings.push(viewer.entities.add({
+    position: Cesium.Cartesian3.fromDegrees(origin[1], origin[0] + km*1000/111320),
+    label: { text: km+' km', font:'11px Segoe UI', fillColor: Cesium.Color.fromCssColorString('#8293a6'),
+             pixelOffset: new Cesium.Cartesian2(0,-8) },
+  })));
+  const own = new ms.Symbol('SFSPCLFF-------', {size: 26, uniqueDesignation: 'KENDİ GEMİ', infoColor:'#d6dde6'});
+  rings.push(viewer.entities.add({ id:'OWN', position: pos,
+    billboard: { image: own.toDataURL(), anchor: undefined,
+                 pixelOffset: new Cesium.Cartesian2(-own.getAnchor().x + own.getSize().width/2, -own.getAnchor().y + own.getSize().height/2) } }));
+}
+
+const symCache = new Map();
+function symbolFor(t) {
+  const sidc = 'S' + (AFF[t.identity]||'U') + (t.domain==='AIR'?'A':'S') + 'P' + '------' + '-----';
+  const dir = Math.round(t.course_deg/5)*5;
+  const key = sidc + dir + t.track_id + (t.threat_level==='HIGH');
+  if (symCache.has(key)) return symCache.get(key);
+  const s = new ms.Symbol(sidc, {size: 22, direction: t.speed_kn > 1 ? dir : undefined,
+    uniqueDesignation: t.track_id, infoColor: t.threat_level==='HIGH' ? '#ff4d4f' : '#d6dde6',
+    speed: t.speed_kn > 1 ? Math.round(t.speed_kn)+' kn' : undefined});
+  const a = s.getAnchor(), z = s.getSize();
+  const v = {img: s.toDataURL(), off: new Cesium.Cartesian2(z.width/2 - a.x, z.height/2 - a.y)};
+  if (symCache.size > 2000) symCache.clear();
+  symCache.set(key, v);
+  return v;
+}
+
+const trackEnts = new Map();
+const plotColl = viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
+const truthColl = viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
+const plotHistory = [];
+
+function renderPicture(p) {
+  lastPic = p;
+  const seen = new Set();
+  for (const t of p.tracks) {
+    seen.add(t.track_id);
+    const s = symbolFor(t);
+    const pos = Cesium.Cartesian3.fromDegrees(t.lon, t.lat);
+    let e = trackEnts.get(t.track_id);
+    if (!e) {
+      e = viewer.entities.add({id: t.track_id, position: pos, billboard: {image: s.img, pixelOffset: s.off},
+        ellipse: {semiMajorAxis: 1500, semiMinorAxis: 1500, fill: false, outline: true, height: 0,
+                  outlineColor: Cesium.Color.fromCssColorString('#ff4d4f'), show: false}});
+      trackEnts.set(t.track_id, e);
+    }
+    e.position = pos; e.billboard.image = s.img; e.billboard.pixelOffset = s.off;
+    e.ellipse.show = t.threat_level === 'HIGH';
+  }
+  for (const [id, e] of trackEnts) if (!seen.has(id)) { viewer.entities.remove(e); trackEnts.delete(id); }
+
+  plotHistory.push(p.plots); if (plotHistory.length > 4) plotHistory.shift();
+  plotColl.removeAll();
+  if (document.getElementById('tPlots').checked)
+    plotHistory.forEach((pl, i) => pl.forEach(ll => plotColl.add({position: Cesium.Cartesian3.fromDegrees(ll[1], ll[0]),
+      pixelSize: 4, color: Cesium.Color.fromCssColorString('#7fd3ff').withAlpha(0.15 + 0.85*(i+1)/plotHistory.length)})));
+
+  renderTable(p.tracks); renderAlerts(p.tracks); renderStatus(p);
+}
+
+function renderTruth(g) {
+  truthColl.removeAll();
+  if (!document.getElementById('tTruth').checked) return;
+  g.points.forEach(pt => truthColl.add({position: Cesium.Cartesian3.fromDegrees(pt.ll[1], pt.ll[0]), pixelSize: 6,
+    color: Cesium.Color.TRANSPARENT, outlineColor: Cesium.Color.WHITE.withAlpha(pt.det ? .9 : .35), outlineWidth: 1.5}));
+}
+
+const fmt = (v, d=1) => (v===null || v===undefined || isNaN(v)) ? '—' : Number(v).toFixed(d);
+function renderTable(tracks) {
+  const rows = [...tracks].sort((a,b) => b.threat_score - a.threat_score || a.track_id.localeCompare(b.track_id));
+  document.getElementById('tbody').innerHTML = rows.map(t => {
+    const rng = Math.hypot(t.x_m, t.y_m)/1000;
+    const tcpa = t.tcpa_s >= 0 ? fmt(t.tcpa_s,0) : '—';
+    return `<tr data-id="${t.track_id}" class="${t.track_id===selected?'sel':''}">
+      <td><b>${t.track_id}</b>${t.mmsi?`<div style="font-size:10px;color:#8293a6">AIS ${t.mmsi}</div>`:''}</td>
+      <td class="id-${t.identity}">${TR_ID[t.identity]||t.identity}</td><td>${TR_DOM[t.domain]}</td>
+      <td>${fmt(rng)}</td><td>${fmt(t.course_deg,0)}</td><td>${fmt(t.speed_kn,0)}</td>
+      <td class="mv mv-${t.motion_model==='DÜZ'?'s':'m'}" title="IMM mod olasılığı">${t.motion_model} <span style="color:#8293a6">${fmt(100*t.motion_prob,0)}%</span></td>
+      <td>${t.tcpa_s>=0?fmt(t.cpa_m/1000):'—'}</td><td>${tcpa}</td>
+      <td><span class="lvl ${t.threat_level}">${TR_LVL[t.threat_level]}</span></td></tr>`;
+  }).join('');
+}
+
+function renderAlerts(tracks) {
+  const hot = tracks.filter(t => t.threat_level === 'HIGH' || t.weapon_recommendation)
+                    .sort((a,b) => b.threat_score - a.threat_score);
+  const el = document.getElementById('alerts');
+  if (!hot.length) { el.innerHTML = '<span class="none">Aktif yüksek tehdit yok.</span>'; return; }
+  el.innerHTML = hot.map(t => {
+    const d = decisions[t.track_id];
+    const rec = t.weapon_recommendation
+      ? (d ? `<span style="color:${d==='ONAY'?'#52c41a':'#8293a6'}">Operatör: ${d} (simülasyon — angajman yürütülmez)</span>`
+           : `Öneri: <b>${t.weapon_recommendation}</b> <button class="ok" data-act="ONAY" data-id="${t.track_id}">Onayla</button>
+              <button class="no" data-act="RET" data-id="${t.track_id}">Reddet</button>`)
+      : '<span style="color:#8293a6">Uygun silah kanalı yok / menzil dışı</span>';
+    return `<div class="alert"><b>${t.track_id}</b> · ${TR_ID[t.identity]} ${TR_DOM[t.domain]} ·
+      ${fmt(Math.hypot(t.x_m,t.y_m)/1000)} km · ${fmt(t.speed_kn,0)} kn · TCPA ${t.tcpa_s>=0?fmt(t.tcpa_s,0)+' s':'—'}
+      · skor ${fmt(t.threat_score,2)}<div class="rec">${rec}</div></div>`;
+  }).join('');
+}
+
+function renderStatus(p) {
+  const tr = (p.status.tracker || {}).info || {};
+  if (p.replay) {
+    const m2 = [
+      ['İz sayısı', tr.n_tracks], ['Görünür hedef', tr.n_truth_det], ['GOSPA (m)', tr.gospa],
+      ['Kaçırılan / sahte', `${fmt(tr.gospa_missed/250,0)} / ${fmt(tr.gospa_false/250,0)}`],
+      [`İzleyici (${(tr.filter||'').toUpperCase()}) ms`, tr.proc_ms], ['Senaryo zamanı', p.t + ' s'],
+      ['Tarama', p.scan], ['Tarama periyodu', '2 s'],
+    ];
+    document.getElementById('metrics').innerHTML = m2.map(([n,v]) => `<div class="m"><div class="n">${n}</div><div class="v">${v??'—'}</div></div>`).join('');
+    document.getElementById('status').innerHTML = '<div class="svc" style="grid-column:span 4"><div class="n">Statik yayın</div><div class="v"><span class="dot OK"></span>Kayıttan oynatılıyor (canlı servisler bu sayfada çalışmaz)</div></div>';
+    return;
+  }
+  const m = [
+    ['İz sayısı', tr.n_tracks], ['Görünür hedef', tr.n_truth_det], ['GOSPA (m)', tr.gospa],
+    ['Kaçırılan / sahte', (tr.gospa_missed===0 && tr.gospa_false===0) ? '0 / 0' : `${fmt(tr.gospa_missed/250,0)} / ${fmt(tr.gospa_false/250,0)}`],
+    [`İzleyici (${(tr.filter||'').toUpperCase()}) ms`, tr.proc_ms], ['Ölçüm→iz ms', tr.latency_ms], ['Ölçüm→köprü ms', p.bridge_latency_ms],
+    ['Ölçüm→ekran ms', fmt(Date.now() - p.t_meas*1000, 0)],
+  ];
+  document.getElementById('metrics').innerHTML = m.map(([n,v]) => `<div class="m"><div class="n">${n}</div><div class="v">${v??'—'}</div></div>`).join('');
+  const names = {scenario_sim:'Senaryo/Sensör sim', sensor_gateway:'Sensör ağ geçidi', tracker:'İzleyici + TEWA', hmi:'HMI köprüsü'};
+  const st = {...p.status, hmi: {state:'OK', age_s:0}};
+  document.getElementById('status').innerHTML = Object.keys(names).map(k => {
+    const s = st[k]; const state = !s ? 'FAIL' : (s.age_s > 5 ? 'FAIL' : s.state);
+    return `<div class="svc"><div class="n">${names[k]}</div><div class="v"><span class="dot ${state}"></span>${state}</div></div>`;
+  }).join('');
+}
+
+function log(msg) {
+  const el = document.getElementById('log');
+  el.innerHTML = `<div>${new Date().toLocaleTimeString('tr-TR')} ${msg}</div>` + el.innerHTML;
+}
+
+document.getElementById('tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr'); if (!tr) return;
+  selected = tr.dataset.id;
+  const ent = trackEnts.get(selected);
+  if (ent) viewer.flyTo(ent, {duration: .6, offset: new Cesium.HeadingPitchRange(0, -Math.PI/2, 30000)});
+  if (lastPic) renderTable(lastPic.tracks);
+});
+document.getElementById('alerts').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  decisions[b.dataset.id] = b.dataset.act;
+  ws && ws.send(JSON.stringify({action: b.dataset.act, track_id: b.dataset.id, t: Date.now()/1000}));
+  log(`${b.dataset.id}: öneri ${b.dataset.act === 'ONAY' ? 'onaylandı' : 'reddedildi'} (simülasyon)`);
+  if (lastPic) renderAlerts(lastPic.tracks);
+});
+document.getElementById('tRings').addEventListener('change', e => rings.forEach(r => { if (r.id !== 'OWN') r.show = e.target.checked; }));
+document.getElementById('tTruth').addEventListener('change', () => truthColl.removeAll());
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  const c = document.getElementById('conn');
+  ws.onopen = () => { c.textContent = 'bağlı'; c.style.color = '#52c41a'; };
+  ws.onclose = () => { c.textContent = 'bağlantı yok'; c.style.color = '#ff4d4f'; setTimeout(connect, 1500); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'hello') { origin = m.origin; drawStatic(); home(); }
+    else if (m.type === 'picture') renderPicture(m);
+    else if (m.type === 'truth') renderTruth(m);
+  };
+}
+// ---- Çalışma kipi: replay.json varsa statik tekrar oynatma, yoksa canlı WebSocket ----
+const REPO_URL = 'https://github.com/aydinozturk/sys-prototip';
+let R = null, rIdx = 0, rPlaying = true, rTimer = null;
+function replayFrame(i) {
+  const f = R.frames[i]; rIdx = i;
+  document.getElementById('rslider').value = i;
+  document.getElementById('rtime').textContent = f.t.toFixed(0) + ' s';
+  renderPicture({replay: true, scan: f.scan, t: f.t, tracks: f.tracks, plots: f.plots,
+                 status: {tracker: {info: f.metrics}}});
+  renderTruth({points: f.truth});
+}
+function replayTick() {
+  clearTimeout(rTimer);
+  if (!rPlaying) return;
+  const sp = +document.getElementById('rspeed').value;
+  rTimer = setTimeout(() => { replayFrame((rIdx + 1) % R.frames.length); replayTick(); },
+                      1000 * R.meta.scan_period_s / sp);
+}
+async function start() {
+  drawStatic(); home();
+  try {
+    const res = await fetch('replay.json', {cache: 'no-cache'});
+    if (!res.ok) throw new Error(res.status);
+    R = await res.json();
+  } catch (e) { connect(); return; }
+  origin = R.meta.origin; drawStatic(); home();
+  document.getElementById('replaybar').style.display = '';
+  document.getElementById('rmeta').textContent = `${R.frames.length} tarama · filtre ${R.meta.filter.toUpperCase()} · tohum ${R.meta.seed}`;
+  const c = document.getElementById('conn'); c.textContent = 'kayıt'; c.style.color = '#ffd666';
+  document.getElementById('repolink').innerHTML = `Kaynak kod: <a href="${REPO_URL}" style="color:#4aa3ff">${REPO_URL.replace('https://','')}</a>`;
+  const sl = document.getElementById('rslider'); sl.max = R.frames.length - 1;
+  sl.addEventListener('input', e => { replayFrame(+e.target.value); });
+  document.getElementById('rplay').addEventListener('click', e => {
+    rPlaying = !rPlaying; e.target.textContent = rPlaying ? '⏸' : '▶'; replayTick();
+  });
+  document.getElementById('rspeed').addEventListener('change', replayTick);
+  replayFrame(0); replayTick();
+}
+start();
+</script>
+</body>
+</html>

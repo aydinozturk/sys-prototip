@@ -1,0 +1,4 @@
+cyclonedds==11.1.0
+stonesoup==1.9.1
+aiohttp==3.14.5
+numpy

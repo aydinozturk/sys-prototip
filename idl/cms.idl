@@ -1,0 +1,29 @@
+// cms/model.py ile eşdeğer OMG IDL (C++/Java kod üretimi için: idlc -l cxx cms.idl)
+module cms {
+  struct RadarPlot {
+    string sensor_id; long long scan_no; long long plots_in_scan;
+    double t_meas; double range_m; double azimuth_deg; double t_pub;
+  };
+  struct AisReport {
+    long long mmsi; double lat; double lon; double sog_kn; double cog_deg; double t_rx;
+  };
+  struct SystemTrack {
+    string track_id; double lat; double lon; double x_m; double y_m;
+    double course_deg; double speed_kn; double pos_sigma_m;
+    string domain;        // SURFACE | AIR
+    string identity;      // PENDING | NEUTRAL | UNKNOWN | SUSPECT | HOSTILE
+    long long mmsi;
+    double cpa_m; double tcpa_s; double threat_score;
+    string threat_level;  // NONE | LOW | MEDIUM | HIGH
+    string weapon_recommendation;
+    long long n_updates;
+    string motion_model;  // IMM: DÜZ | SOLA DÖNÜŞ | SAĞA DÖNÜŞ | MANEVRA
+    double motion_prob;
+  };
+  struct TrackPicture {
+    long long scan_no; double t_meas; double t_out; sequence<SystemTrack> tracks;
+  };
+  struct TruthPoint { string truth_id; string kind; double x_m; double y_m; boolean detectable; };
+  struct GroundTruth { long long scan_no; double t; sequence<TruthPoint> points; };
+  struct ServiceStatus { string service; double t; string state; string info; };
+};
